@@ -198,7 +198,6 @@ body.has-timer .toast{bottom:calc(env(safe-area-inset-bottom,0px) + 110px)}
 "use strict";
 
 /* ---------- Programma (contenuto fisso della scheda) ---------- */
-var LIGHT='1 serie leggera prima (metà carico × 10).';
 var PRESSA_PRE=[[0.5,'10'],[0.75,'5',100]];
 var BAR_PRE=[[0,'10'],[0.7,'5']];
 var CIRC='30″ tra un esercizio e l’altro, 90″ tra un giro e l’altro. Prepara prima i manubri.';
@@ -356,7 +355,7 @@ function findEx(k,day){
 function plan(ex,doc){
   var load=(doc&&typeof doc.load==='number')?doc.load:(typeof ex.load==='number'?ex.load:(ex.zav?0:null));
   var tgt=null;
-  if(!ex.max){tgt=(doc&&(doc.tgt===ex.lo||doc.tgt===ex.hi||(ex.top&&doc.tgt>=ex.lo&&doc.tgt<=ex.top)))?doc.tgt:ex.lo}
+  if(!ex.max){tgt=(doc&&(doc.tgt===ex.lo||doc.tgt===ex.hi||(ex.top&&doc.tgt>=ex.lo&&doc.tgt<=ex.top)||(ex.harder&&doc.tgt>=ex.lo&&doc.tgt<=ex.hi)))?doc.tgt:ex.lo}
   return {load:load,tgt:tgt};
 }
 function judge(ex,load,tgt,reps,prevTotal){
@@ -377,6 +376,7 @@ function judge(ex,load,tgt,reps,prevTotal){
     return {ok:false,nextLoad:load,nextTgt:tgt,msg:'Ripeti '+n+' × '+tgt+' con lo stesso carico.'};
   }
   if(min>=ex.hi&&ex.harder)return {ok:true,nextLoad:load,nextTgt:ex.lo,msg:'Tutte le serie chiuse: la prossima volta '+ex.harder+' e torna a '+n+' × '+ex.lo+'.'};
+  if(ex.harder){var ng=Math.max(ex.lo,min+1);return {ok:min>=tgt,nextLoad:load,nextTgt:ng,msg:'Prossima volta punta a '+n+' × '+ng+'.'}}
   if(min>=ex.hi)return {ok:true,nextLoad:up,nextTgt:ex.lo,msg:'Prossima volta: '+(up!=null?fmtKg(up)+' kg':'+'+fmtKg(step)+' kg')+', torna a '+n+' × '+ex.lo+'.'};
   if(min>=tgt)return {ok:true,nextLoad:load,nextTgt:ex.hi,msg:'Stesso carico, prossima volta punta a '+n+' × '+ex.hi+'.'};
   return {ok:false,nextLoad:load,nextTgt:tgt,msg:'Ripeti '+n+' × '+tgt+' con lo stesso carico.'};
@@ -548,10 +548,8 @@ var STRETCH=[['Flessori dell’anca in affondo, ginocchio a terra','40″ per la
   ['Pettorale allo stipite, braccio a 90°','30″ per lato'],['Dorsali: mani al rack, anche indietro, schiena lunga','40″'],
   ['Spalla posteriore, braccio incrociato sul petto','30″ per lato'],['Tricipite, gomito sopra la testa','30″ per lato'],
   ['Polpaccio al muro, gamba tesa','30″ per lato'],['Posizione del bambino, respiro lento','40″']];
-var stretchFrom=lsGet('sc.stretchFrom');if(!stretchFrom){stretchFrom=today();lsSet('sc.stretchFrom',stretchFrom)}
 function stretchDone(d){return !!(lsGet('sc.stretch')||{})[d]}
 function setStretch(d,v){var all=lsGet('sc.stretch')||{};if(v)all[d]=true;else delete all[d];lsSet('sc.stretch',all)}
-function stretchPrev(){var t=today();return sessionsList().filter(function(s){return s.d<t&&s.d>=stretchFrom&&s.items.length})[0]||null}
 
 function viewDay(key){
   if(editKey===key)return viewEditor(key);
@@ -835,7 +833,7 @@ function viewScheda(){
         if(!confirm('Sostituire la scheda attuale con una nuova da '+n.value+(n.value==='1'?' giorno':' giorni')+'?'))return;
         var D={};LETTERS.slice(0,+n.value).forEach(function(l){D[l]=newDay(l)});DAYS=D;editKey=null;editEx=null;
         lsSet('sc.plan',DAYS);location.hash='#a';openEditor('a')}},'Crea'))),
-    lsGet('sc.plan')?h('section',{class:'block'},h('h3',null,'Scheda originale'),h('p',null,'Torna alla scheda A-B-C-D di partenza.'),
+    lsGet('sc.plan')?h('section',{class:'block'},h('h3',null,'Scheda originale'),h('p',null,'Torna alla scheda A-B di partenza.'),
       h('div',{class:'actions'},h('button',{type:'button',class:'btn',onclick:function(){
         if(!confirm('Ripristinare la scheda originale per tutti i giorni? Lo storico resta.'))return;
         try{localStorage.removeItem('sc.plan')}catch(e){}location.reload()}},'Ripristina scheda originale'))):null];
@@ -979,7 +977,7 @@ function viewWeek(list){
     s.items.forEach(function(it){
       var ex=findEx(it.k,s.day),g=(ex&&ex.mg)||MG[it.k]||'Altro',r=w[g]||(w[g]={sets:0,kg:0}),reps=(it.e.reps||[]).concat(it.e.x||[]);
       r.sets+=reps.length;
-      if(it.e.load>0)r.kg+=it.e.load*sum(reps);
+      if(it.e.load>0)r.kg+=it.e.load*sum(reps)*(ex&&ex.unit==='kg per manubrio'?2:1)*(ex&&ex.per?2:1);
     });
   });
   var rows=h('div',{class:'rows'});
@@ -990,8 +988,8 @@ function viewWeek(list){
     add(rows,h('div',{class:'row'},h('span',null,g),h('b',null,c.sets+' serie'+(c.kg?' · '+fmtKg(Math.round(c.kg))+' kg':'')),h('span',{class:'pill flat',text:diff})));
   });
   return h('section',{class:'block'},h('h3',null,'Questa settimana'),
-    h('p',null,'Sedute: '+days.length+' di 3'+(days.length?' ('+days.join(', ')+')':'')+'.'),
-    rows.childNodes.length?[h('p',null,'Serie e volume (kg × ripetizioni) per gruppo muscolare da lunedì. Accanto, la differenza con tutta la settimana scorsa.'),rows]:h('p',{class:'empty',text:'Nessuna serie registrata in queste due settimane.'}));
+    h('p',null,'Sedute: '+days.length+' di '+Math.max(3,mainDays().length)+(days.length?' ('+days.join(', ')+')':'')+'.'),
+    rows.childNodes.length?[h('p',null,'Serie e volume (kg × ripetizioni, contando entrambi i manubri e i lati) per gruppo muscolare da lunedì. Accanto, la differenza con tutta la settimana scorsa.'),rows]:h('p',{class:'empty',text:'Nessuna serie registrata in queste due settimane.'}));
 }
 function viewStorico(){
   var list=sessionsList(),done=list.filter(function(s){return s.items.length}).length;
@@ -1027,7 +1025,7 @@ function viewGuida(){
    h('section',{class:'block'},h('h3',null,'Progressione'),h('ul',null,
      h('li',null,h('b',null,'Bilanciere:'),' sali di 2 kg alla volta (1 per lato). Panca: da 4 × 5 a 4 × 6, poi +2 kg e torni a 5. Stacco rumeno: chiudi le 4 × 8 e aggiungi 2 kg.'),
      h('li',null,h('b',null,'Manubri leggeri'),' (curl, alzate): una ripetizione in più alla volta fino a 15 (alzate 20), poi aumenti il peso e torni al minimo.'),
-     h('li',null,h('b',null,'Corpo libero:'),' quando chiudi tutte le serie di push-up o inverted row, alza di più i piedi. Dips e trazioni: almeno una ripetizione in più sul totale della volta prima.'),
+     h('li',null,h('b',null,'Corpo libero:'),' push-up e inverted row: una ripetizione in più della serie peggiore fino a 15, poi alza di più i piedi e torni a 10. Dips e trazioni: almeno una ripetizione in più sul totale della volta prima.'),
      h('li',null,h('b',null,'Superset di forza:'),' alterni i due esercizi con 60″ di pausa dopo ognuno, e nella pausa fai l’allungamento indicato.'),
      h('li',null,h('b',null,'Circuito:'),' 30″ tra un esercizio e l’altro, 90″ a fine giro. Il timer parte da solo quando scrivi le ripetizioni.'))),
    h('section',{class:'block'},h('h3',null,'Come si usa la pagina'),h('ol',null,

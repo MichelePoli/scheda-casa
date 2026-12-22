@@ -14,13 +14,16 @@ self.addEventListener('activate', function (event) {
 
 self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
-  event.respondWith(
-    fetch(event.request).then(function (response) {
-      var copy = response.clone();
-      caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
-      return response;
-    }).catch(function () {
-      return caches.match(event.request, { ignoreSearch: true });
-    })
-  );
+  var cached = function () { return caches.match(event.request, { ignoreSearch: true }); };
+  var network = fetch(event.request).then(function (response) {
+    if (!response.ok) return cached().then(function (hit) { return hit || response; });
+    var copy = response.clone();
+    caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
+    return response;
+  }).catch(cached);
+  var slow = new Promise(function (resolve) {
+    setTimeout(function () { cached().then(function (hit) { if (hit) resolve(hit); }); }, 3000);
+  });
+  event.waitUntil(network);
+  event.respondWith(Promise.race([network, slow]));
 });
